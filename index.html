@@ -272,7 +272,6 @@
   <!-- ============ ONGLET PERSONNES ============ -->
   <section class="tab-panel active" id="tab-personnes">
     <div class="toolbar">
-      <input type="search" id="search-nom" placeholder="🔍 Rechercher un nom (prénom, nom, tél. ou e-mail)" autocomplete="off" style="min-width:260px;">
       <input type="text" id="search-personnes" placeholder="Profession, particularité (ex mannequin)...">
       <button type="button" class="btn secondary" id="btn-recherche-intelligente-personnes">Recherche intelligente (mots liés)</button>
       <button class="btn secondary" id="btn-detecter-doublons">Rassembler les doublons</button>
@@ -284,7 +283,7 @@
     </div>
     <div class="toolbar" style="margin-top:-4px;">
       <label style="font-size:13px; color:var(--text-muted);">Trier par
-        <select id="tri-personnes" style="margin-left:6px;">
+        <select id="tri-personnes" style="margin-left:6px; max-width:170px;">
           <option value="nom">Nom (A → Z)</option>
           <option value="recents">Entrée sur le site : plus récents d'abord</option>
           <option value="anciens">Entrée sur le site : plus anciens d'abord</option>
@@ -302,8 +301,11 @@
           <option value="Enfant">Enfants</option>
         </select>
       </label>
-      <input type="text" id="lieu-personnes" placeholder="Lieu d'habitation (ville, 75, 27…)" style="max-width:240px;">
-      <input type="number" id="annee-entree-personnes" placeholder="Entré·e en (année)" style="max-width:170px;">
+      <input type="text" id="lieu-personnes" placeholder="Lieu (ville, 75, 27…)" style="max-width:150px;">
+      <input type="number" id="annee-entree-personnes" placeholder="Entré·e en…" style="max-width:125px;">
+      <label style="font-size:13px; color:var(--text-muted);">Recherche
+        <input type="search" id="search-nom" placeholder="Nom ou prénom" autocomplete="off" style="margin-left:6px; width:180px;">
+      </label>
     </div>
     <div id="search-nom-info" style="font-size:13px; margin-bottom:6px;"></div>
     <div id="recherche-intelligente-personnes-status" style="font-size:12px; color:var(--text-muted); margin-bottom:6px;"></div>
