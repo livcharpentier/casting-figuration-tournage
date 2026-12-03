@@ -5104,7 +5104,7 @@ const INV_CHAMPS = [
 function invChampsHtml(x, pref) {
   return `<div class="field-row">` + INV_CHAMPS.map(([k, lab, t]) =>
     `<div class="field" style="min-width:${t === "text" ? 200 : 140}px;"><label>${lab}</label><input type="${t}" data-k="${k}" id="${pref}-${k}" value="${esc(x[k] || "")}"></div>`).join("") +
-    `</div><div class="field"><label>Notes</label><textarea data-k="notes" id="${pref}-notes" style="width:100%; min-height:44px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px;">${esc(x.notes || "")}</textarea></div>`;
+    `</div><div class="field"><label>Notes</label><textarea data-k="notes" id="${pref}-notes" style="width:100%; min-height:44px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px; font-family:var(--font-ui);">${esc(x.notes || "")}</textarea></div>`;
 }
 function invLireChamps(racine) {
   const o = {};
@@ -5199,6 +5199,7 @@ function invRendreListe() {
       <div class="quoi"><b>${esc(x.spectacle || "Spectacle ?")}</b>${x.theatre ? " · " + esc(x.theatre) : ""}
         ${x.invite_par ? `<div style="color:var(--text-muted);">Invité·e par ${esc(x.invite_par)}</div>` : ""}
         ${x.comediens ? `<div style="color:var(--text-muted);">Avec ${esc(x.comediens)}</div>` : ""}
+        ${(x.ajouts || []).length ? `<div style="color:var(--text-muted);">📝 ${x.ajouts.length} information(s) ajoutée(s)</div>` : ""}
         ${x.reponse_avant ? `<div style="color:${urgent ? "var(--red)" : "var(--text-muted)"}; ${urgent ? "font-weight:700;" : ""}">Répondre avant le ${esc(invDateLongue(x.reponse_avant))}</div>` : ""}
       </div>
       <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
@@ -5225,13 +5226,89 @@ async function invOuvrir(id) {
     <div id="inv-modal">${invChampsHtml(x, "inv-ed")}</div>
     <div class="field"><label>Réponse</label><select id="inv-ed-statut">${Object.entries(INV_STATUTS).map(([k, v]) => `<option value="${k}" ${x.statut === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
     ${(x.fichiers || []).length ? `<div style="margin:8px 0;">${x.fichiers.map((f, i) => `<button class="btn secondary" style="margin:2px;" onclick="invVoirFichier('${x.id}', ${i})">📎 ${esc(f.nom)}</button>`).join("")}</div>` : ""}
+    <fieldset style="margin-top:10px;">
+      <legend>Informations ajoutées</legend>
+      <div id="inv-ajouts">${invAjoutsHtml(x)}</div>
+      <textarea id="inv-ajout-texte" placeholder="Collez un mail (réponse, confirmation, changement d'horaire…) ou écrivez une note" style="width:100%; min-height:70px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px; margin-top:6px; font-family:var(--font-ui);"></textarea>
+      <div id="inv-ajout-drop" class="inv-drop" style="margin-top:6px; padding:8px;">Glissez un fichier ici (image, PDF) — ou cliquez</div>
+      <input type="file" id="inv-ajout-fichier" multiple style="display:none;">
+      <div id="inv-ajout-liste" style="font-size:12px; margin-top:4px;"></div>
+      <button class="btn secondary" style="margin-top:6px;" onclick="invAjouterInfo('${x.id}')">+ Ajouter cette information</button>
+    </fieldset>
     ${x.mail ? `<details style="margin:8px 0;"><summary style="cursor:pointer; color:var(--text-muted); font-size:13px;">Mail d'origine</summary><div style="white-space:pre-wrap; font-size:12px; background:var(--surface-2); border-radius:8px; padding:8px; max-height:240px; overflow:auto;">${esc(x.mail)}</div></details>` : ""}
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
       <button class="btn" onclick="invEnregistrerModal('${x.id}')">Enregistrer</button>
       <button class="btn secondary" onclick="invExporterIcs('${x.id}')">Ajouter à mon agenda (téléphone)</button>
-      ${x.lien ? `<a class="btn secondary" href="${esc(/^https?:/i.test(x.lien) ? x.lien : "https://" + x.lien)}" target="_blank" rel="noopener">Ouvrir le lien</a>` : ""}
+      ${x.lien ? `<button class="btn secondary" onclick="window.open('${esc(/^https?:/i.test(x.lien) ? x.lien : "https://" + x.lien).replace(/'/g, "%27")}', '_blank', 'noopener')">Ouvrir le lien</button>` : ""}
       <button class="btn danger" onclick="invSupprimer('${x.id}')" style="margin-left:auto;">Supprimer</button>
     </div>`);
+  invBrancherAjout();
+}
+function invAjoutsHtml(x) {
+  const l = x.ajouts || [];
+  if (!l.length) return `<div style="font-size:12px; color:var(--text-muted);">Aucune pour l'instant.</div>`;
+  return l.map((a, i) => `<div style="background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:6px 8px; margin-bottom:6px; font-size:12px;">
+    <div style="display:flex; color:var(--text-muted); margin-bottom:3px;"><span>${esc(new Date(a.date).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</span>
+      <a href="#" style="margin-left:auto; color:var(--red);" onclick="event.preventDefault(); invSupprimerInfo('${x.id}', ${i})">Supprimer</a></div>
+    ${a.texte ? `<div style="white-space:pre-wrap; max-height:180px; overflow:auto;">${esc(a.texte)}</div>` : ""}
+    ${(a.fichiers || []).map((f, k) => `<button class="btn secondary" style="margin:3px 3px 0 0; padding:3px 8px; font-size:12px;" onclick="invVoirFichierAjout('${x.id}', ${i}, ${k})">📎 ${esc(f.nom)}</button>`).join("")}
+  </div>`).join("");
+}
+function invBrancherAjout() {
+  inv.ajoutFichiers = [];
+  const drop = document.getElementById("inv-ajout-drop"), input = document.getElementById("inv-ajout-fichier");
+  if (!drop) return;
+  const maj = () => { document.getElementById("inv-ajout-liste").innerHTML = inv.ajoutFichiers.map((f) => "📎 " + esc(f.name)).join(" · "); };
+  const ajouter = (fl) => { [...fl].forEach((f) => inv.ajoutFichiers.push(f)); maj(); };
+  drop.onclick = () => input.click();
+  input.onchange = () => { ajouter(input.files); input.value = ""; };
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("dragover"); }));
+  drop.addEventListener("drop", (e) => ajouter(e.dataTransfer.files));
+  const t = document.getElementById("inv-ajout-texte");
+  t.addEventListener("dragover", (e) => { if ([...(e.dataTransfer || {}).types || []].includes("Files")) e.preventDefault(); });
+  t.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); ajouter(e.dataTransfer.files); } });
+}
+async function invAjouterInfo(id) {
+  const x = inv.liste.find((i) => i.id === id); if (!x) return;
+  const texte = document.getElementById("inv-ajout-texte").value.trim();
+  if (!texte && !inv.ajoutFichiers.length) { alert("Collez un mail, écrivez une note ou glissez un fichier."); return; }
+  try {
+    const fichiers = [];
+    for (const f of inv.ajoutFichiers) {
+      const ext = (f.name.split(".").pop() || "bin").toLowerCase();
+      const chemin = `invitations/fichiers/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await sb.storage.from(BUCKET).upload(chemin, f, { contentType: f.type || undefined });
+      if (error) throw error;
+      fichiers.push({ chemin, nom: f.name });
+    }
+    x.ajouts = x.ajouts || [];
+    x.ajouts.push({ date: new Date().toISOString(), texte, fichiers });
+    if (!(await invEnregistrer())) return;
+    document.getElementById("inv-ajouts").innerHTML = invAjoutsHtml(x);
+    document.getElementById("inv-ajout-texte").value = "";
+    inv.ajoutFichiers = []; document.getElementById("inv-ajout-liste").innerHTML = "";
+    state.modalModifie = false;
+    invRendreListe();
+  } catch (e) { alert("Ajout impossible : " + (e.message || e)); }
+}
+async function invSupprimerInfo(id, i) {
+  const x = inv.liste.find((k) => k.id === id); if (!x || !x.ajouts || !x.ajouts[i]) return;
+  if (!confirm("Supprimer cette information ?")) return;
+  const [a] = x.ajouts.splice(i, 1);
+  if (await invEnregistrer()) {
+    const chemins = (a.fichiers || []).map((f) => f.chemin);
+    if (chemins.length) await sb.storage.from(BUCKET).remove(chemins);
+    document.getElementById("inv-ajouts").innerHTML = invAjoutsHtml(x);
+    invRendreListe();
+  }
+}
+async function invVoirFichierAjout(id, i, k) {
+  const x = inv.liste.find((z) => z.id === id); const f = x && x.ajouts && x.ajouts[i] && (x.ajouts[i].fichiers || [])[k]; if (!f) return;
+  const w = window.open("", "_blank");
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(f.chemin, 3600);
+  if (error || !data) { if (w) w.close(); alert("Fichier introuvable."); return; }
+  if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
 }
 async function invEnregistrerModal(id) {
   const x = inv.liste.find((i) => i.id === id); if (!x) return;
@@ -5245,7 +5322,8 @@ async function invSupprimer(id) {
   if (await invEnregistrer()) {
     // Le fichier n'est effacé que si aucune autre date de la même invitation ne l'utilise
     const encore = new Set(inv.liste.flatMap((i) => (i.fichiers || []).map((f) => f.chemin)));
-    const aEffacer = ((x && x.fichiers) || []).map((f) => f.chemin).filter((c) => !encore.has(c));
+    const aEffacer = ((x && x.fichiers) || []).map((f) => f.chemin).filter((c) => !encore.has(c))
+      .concat(((x && x.ajouts) || []).flatMap((a) => (a.fichiers || []).map((f) => f.chemin)));
     if (aEffacer.length) await sb.storage.from(BUCKET).remove(aEffacer);
     closeModal(); invRendre();
   }
