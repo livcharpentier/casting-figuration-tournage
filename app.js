@@ -372,6 +372,12 @@ function renderPersonnesGrid() {
     });
   }
 
+  // Recherche par nom : sans accents, dans n'importe quel ordre (« Marie Dupont » ou « Dupont Marie »), ou par tél. / e-mail
+  const brutNom = (document.getElementById("search-nom") || {}).value || "";
+  const qNom = normDoublon(brutNom);
+  if (qNom) list = list.filter((p) => correspondNom(p, brutNom));
+  afficherInfoRechercheNom(brutNom, list);
+
   const genreChoisi = document.getElementById("genre-personnes").value;
   if (genreChoisi) list = list.filter((p) => p.genre === genreChoisi);
   const lieuChoisi = normDoublon(document.getElementById("lieu-personnes").value);
@@ -379,7 +385,7 @@ function renderPersonnesGrid() {
   const anneeChoisie = document.getElementById("annee-entree-personnes").value;
   if (anneeChoisie) list = list.filter((p) => p.created_at && new Date(p.created_at).getFullYear() === Number(anneeChoisie));
   list = trierTrombi(list, document.getElementById("tri-personnes").value);
-  const filtreActif = search || genreChoisi || lieuChoisi || anneeChoisie;
+  const filtreActif = search || qNom || genreChoisi || lieuChoisi || anneeChoisie;
 
   const totalGeneral = state.personnes.length;
   const nbComediens = state.personnes.filter((p) => p.type_personne === "comedien").length;
@@ -815,6 +821,44 @@ async function quickDeletePersonne(id) {
   await loadPersonnes();
 }
 document.getElementById("search-personnes").addEventListener("input", renderPersonnesGrid);
+document.getElementById("search-nom").addEventListener("input", renderPersonnesGrid);
+document.getElementById("btn-new-personne").addEventListener("click", () => openPersonneModal(null));
+
+function correspondNom(p, brut) {
+  const q = normDoublon(brut);
+  if (!q) return true;
+  const nomComplet = normDoublon((p.prenom || "") + " " + (p.nom || ""));
+  if (q.split(" ").every((m) => nomComplet.includes(m))) return true;
+  const chiffres = (brut || "").replace(/\D/g, "");
+  if (chiffres.length >= 6 && (p.telephone || "").replace(/\D/g, "").includes(chiffres.replace(/^0/, ""))) return true;
+  if (q.length >= 4 && q.includes("@") && normDoublon(p.email).includes(q)) return true;
+  if (q.length >= 4 && /[a-z]/.test(q) && normDoublon(p.email).split("@")[0].includes(q.replace(/ /g, ""))) return true;
+  return false;
+}
+function afficherInfoRechercheNom(brut, trouves) {
+  const zone = document.getElementById("search-nom-info");
+  if (!zone) return;
+  const q = normDoublon(brut);
+  if (!q) { zone.innerHTML = ""; return; }
+  if (!trouves.length) {
+    zone.innerHTML = `<span style="color:var(--text-muted);">Personne à ce nom dans la base.</span> <button type="button" class="btn" style="margin-left:6px; padding:4px 10px; font-size:12px;" onclick="creerFicheDepuisRecherche()">+ Créer la fiche « ${esc(brut.trim())} »</button>`;
+    return;
+  }
+  const parNom = {};
+  trouves.forEach((p) => { const k = normDoublon((p.prenom || "") + " " + (p.nom || "")); parNom[k] = (parNom[k] || 0) + 1; });
+  const doubles = Object.values(parNom).filter((n) => n > 1).length;
+  zone.innerHTML = `<span style="color:var(--text-muted);">${trouves.length} fiche(s) trouvée(s).</span>` +
+    (doubles ? ` <span style="color:#f59e0b; font-weight:600;">⚠ Plusieurs fiches au même nom : vérifiez-les ou cliquez sur « Rassembler les doublons ».</span>` : "");
+}
+async function creerFicheDepuisRecherche() {
+  const brut = ((document.getElementById("search-nom") || {}).value || "").trim();
+  await openPersonneModal(null);
+  if (!brut || /@|\d{4,}/.test(brut)) return;
+  const mots = brut.split(/\s+/);
+  const fp = document.getElementById("f-prenom"), fn = document.getElementById("f-nom");
+  if (fp && !fp.value) fp.value = mots[0];
+  if (fn && !fn.value && mots.length > 1) fn.value = mots.slice(1).join(" ");
+}
 ["tri-personnes", "genre-personnes"].forEach((id) => document.getElementById(id).addEventListener("change", renderPersonnesGrid));
 ["lieu-personnes", "annee-entree-personnes"].forEach((id) => document.getElementById(id).addEventListener("input", renderPersonnesGrid));
 
@@ -4552,6 +4596,20 @@ function personneNom(id) {
   return p ? `${p.prenom} ${p.nom}` : "";
 }
 
+function filtrerSelectPersonne(brut) {
+  const sel = document.getElementById("r-personne-select");
+  if (!sel) return;
+  let premier = null;
+  [...sel.options].forEach((o) => {
+    if (!o.value) return;
+    const p = state.personnes.find((x) => String(x.id) === o.value);
+    const ok = !p || correspondNom(p, brut);
+    o.hidden = !ok; o.disabled = !ok;
+    if (ok && !premier) premier = o;
+  });
+  const cur = sel.selectedOptions[0];
+  if (normDoublon(brut) && premier && (!cur || !cur.value || cur.disabled)) sel.value = premier.value;
+}
 async function openRoleModal(typeRole) {
   if (!state.personnes.length) await loadPersonnes();
   openModal(`
@@ -4564,6 +4622,7 @@ async function openRoleModal(typeRole) {
     <div class="field-row">
       <div class="field">
         <label>Personne (base de données)</label>
+        <input type="search" id="r-personne-recherche" placeholder="🔍 Rechercher un nom…" autocomplete="off" style="margin-bottom:6px;" oninput="filtrerSelectPersonne(this.value)">
         <select id="r-personne-select">
           <option value="">— Aucune / à définir manuellement —</option>
           ${state.personnes.map((p) => `<option value="${p.id}">${esc(p.prenom)} ${esc(p.nom)}${p.taille_cm ? " (" + p.taille_cm + "cm)" : ""}</option>`).join("")}
