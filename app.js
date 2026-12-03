@@ -353,29 +353,12 @@ async function loadPersonnes() {
 }
 
 function renderPersonnesGrid() {
-  const search = document.getElementById("search-personnes").value.trim().toLowerCase();
   const grid = document.getElementById("personnes-grid");
   let list = state.personnes;
-  if (search) {
-    const motsCles = (search === state.derniereRechercheIntelligentePersonnesMot && state.motsRechercheIntelligentePersonnes.length)
-      ? state.motsRechercheIntelligentePersonnes
-      : [search];
-    list = list.filter((p) => {
-      const champs = [
-        `${p.nom} ${p.prenom}`, p.metier, p.competences_particulieres, p.signes_particuliers,
-        p.experience_parcours, p.notes, p.agence,
-      ];
-      return champs.some((c) => {
-        const valeur = (c || "").toLowerCase();
-        return motsCles.some((mot) => valeur.includes(mot));
-      });
-    });
-  }
-
   // Recherche par nom : sans accents, dans n'importe quel ordre (« Marie Dupont » ou « Dupont Marie »), ou par tél. / e-mail
   const brutNom = (document.getElementById("search-nom") || {}).value || "";
   const qNom = normDoublon(brutNom);
-  if (qNom) list = list.filter((p) => correspondNom(p, brutNom));
+  if (qNom) list = list.filter((p) => correspondNom(p, brutNom) || correspondTexte(p, qNom));
   afficherInfoRechercheNom(brutNom, list);
 
   const genreChoisi = document.getElementById("genre-personnes").value;
@@ -385,7 +368,8 @@ function renderPersonnesGrid() {
   const anneeChoisie = document.getElementById("annee-entree-personnes").value;
   if (anneeChoisie) list = list.filter((p) => p.created_at && new Date(p.created_at).getFullYear() === Number(anneeChoisie));
   list = trierTrombi(list, document.getElementById("tri-personnes").value);
-  const filtreActif = search || qNom || genreChoisi || lieuChoisi || anneeChoisie;
+  const triChoisi = document.getElementById("tri-personnes").value;
+  const filtreActif = qNom || triChoisi.startsWith("seul-") || genreChoisi || lieuChoisi || anneeChoisie;
 
   const totalGeneral = state.personnes.length;
   const nbComediens = state.personnes.filter((p) => p.type_personne === "comedien").length;
@@ -820,10 +804,14 @@ async function quickDeletePersonne(id) {
   if (error) { alert("Erreur : " + error.message); return; }
   await loadPersonnes();
 }
-document.getElementById("search-personnes").addEventListener("input", renderPersonnesGrid);
 document.getElementById("search-nom").addEventListener("input", renderPersonnesGrid);
 document.getElementById("btn-new-personne").addEventListener("click", () => openPersonneModal(null));
 
+// Recherche aussi dans la profession, les compétences, les particularités, l'agence et les notes
+function correspondTexte(p, q) {
+  const champs = normDoublon([p.metier, p.competences_particulieres, p.signes_particuliers, p.experience_parcours, p.notes, p.agence, p.langues].filter(Boolean).join(" "));
+  return q.split(" ").every((m) => champs.includes(m));
+}
 function correspondNom(p, brut) {
   const q = normDoublon(brut);
   if (!q) return true;
@@ -841,7 +829,7 @@ function afficherInfoRechercheNom(brut, trouves) {
   const q = normDoublon(brut);
   if (!q) { zone.innerHTML = ""; return; }
   if (!trouves.length) {
-    zone.innerHTML = `<span style="color:var(--text-muted);">Personne à ce nom dans la base.</span> <button type="button" class="btn" style="margin-left:6px; padding:4px 10px; font-size:12px;" onclick="creerFicheDepuisRecherche()">+ Créer la fiche « ${esc(brut.trim())} »</button>`;
+    zone.innerHTML = `<span style="color:var(--text-muted);">Aucune fiche trouvée.</span> <button type="button" class="btn" style="margin-left:6px; padding:4px 10px; font-size:12px;" onclick="creerFicheDepuisRecherche()">+ Créer la fiche « ${esc(brut.trim())} »</button>`;
     return;
   }
   const parNom = {};
@@ -862,24 +850,7 @@ async function creerFicheDepuisRecherche() {
 ["tri-personnes", "genre-personnes"].forEach((id) => document.getElementById(id).addEventListener("change", renderPersonnesGrid));
 ["lieu-personnes", "annee-entree-personnes"].forEach((id) => document.getElementById(id).addEventListener("input", renderPersonnesGrid));
 
-document.getElementById("btn-recherche-intelligente-personnes").addEventListener("click", async () => {
-  const input = document.getElementById("search-personnes");
-  const mot = input.value.trim().toLowerCase();
-  const status = document.getElementById("recherche-intelligente-personnes-status");
-  if (!mot) { status.textContent = "Tape d'abord un nom, une profession ou une particularité."; return; }
 
-  status.innerHTML = `<span class="spinner"></span> Recherche des mots liés à "${esc(mot)}"...`;
-  try {
-    const resultats = await callExtractPdtApi({ type: "elargir_mot_cle", texte: mot });
-    const mots = (resultats[0] && resultats[0].mots) ? resultats[0].mots.map((m) => m.toLowerCase()) : [mot];
-    state.motsRechercheIntelligentePersonnes = mots;
-    state.derniereRechercheIntelligentePersonnesMot = mot;
-    status.textContent = `Recherche étendue à : ${mots.join(", ")}`;
-    renderPersonnesGrid();
-  } catch (err) {
-    status.textContent = "Erreur : " + err.message;
-  }
-});
 
 // ==========================================================
 // DOUBLONS : même personne inscrite plusieurs fois
@@ -2926,7 +2897,15 @@ function trierTrombi(list, tri) {
     const ordre = { Femme: 0, Homme: 1, Enfant: 2 };
     l.sort((a, b) => ((ordre[a.genre] ?? 3) - (ordre[b.genre] ?? 3)) || parNom(a, b));
   } else l.sort(parNom);
-  return l;
+  // « Afficher seulement » dans Trier par
+  const seul = {
+    "seul-figuration": (p) => p.type_personne === "figurant" || p.type_personne === "comedien_figurant",
+    "seul-comedien": (p) => p.type_personne === "comedien" || p.type_personne === "comedien_figurant",
+    "seul-enfant": (p) => p.genre === "Enfant",
+    "seul-homme": (p) => p.genre === "Homme",
+    "seul-femme": (p) => p.genre === "Femme",
+  }[tri];
+  return seul ? l.filter(seul) : l;
 }
 
 const PLANCHE_LABELS = { pied: "En pied", vehicule: "Véhicule", tenue_chic: "Tenue chic", animal: "Animal", autre: "Autre" };

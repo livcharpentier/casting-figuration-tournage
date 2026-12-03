@@ -296,8 +296,6 @@
   <!-- ============ ONGLET PERSONNES ============ -->
   <section class="tab-panel active" id="tab-personnes">
     <div class="toolbar">
-      <input type="text" id="search-personnes" placeholder="Profession, particularité (ex mannequin)...">
-      <button type="button" class="btn secondary" id="btn-recherche-intelligente-personnes">Recherche intelligente (mots liés)</button>
       <button class="btn secondary" id="btn-detecter-doublons">Rassembler les doublons</button>
       <button class="btn secondary" id="btn-dater-photos">Dater les photos sans année</button>
       <button class="btn secondary" id="btn-import-masse">Import en masse depuis des photos</button>
@@ -315,7 +313,17 @@
           <option value="age-decroissant">Âge : du plus âgé au plus jeune</option>
           <option value="lieu">Lieu d'habitation (code postal)</option>
           <option value="genre">Genre : femmes, hommes, puis enfants</option>
+          <optgroup label="Afficher seulement">
+            <option value="seul-figuration">Figuration</option>
+            <option value="seul-comedien">Comédiens</option>
+            <option value="seul-enfant">Enfants</option>
+            <option value="seul-homme">Hommes</option>
+            <option value="seul-femme">Femmes</option>
+          </optgroup>
         </select>
+      </label>
+      <label style="font-size:13px; color:var(--text-muted);">Recherche
+        <input type="search" id="search-nom" placeholder="Nom, prénom, profession, particularité…" autocomplete="off" style="margin-left:6px; width:215px;">
       </label>
       <label style="font-size:13px; color:var(--text-muted);">Afficher
         <select id="genre-personnes" style="margin-left:6px;">
@@ -327,12 +335,9 @@
       </label>
       <input type="text" id="lieu-personnes" placeholder="Lieu (ville, 75, 27…)" style="max-width:150px;">
       <input type="number" id="annee-entree-personnes" placeholder="Entré·e en…" style="max-width:125px;">
-      <label style="font-size:13px; color:var(--text-muted);">Recherche
-        <input type="search" id="search-nom" placeholder="Nom ou prénom" autocomplete="off" style="margin-left:6px; width:180px;">
-      </label>
+
     </div>
     <div id="search-nom-info" style="font-size:13px; margin-bottom:6px;"></div>
-    <div id="recherche-intelligente-personnes-status" style="font-size:12px; color:var(--text-muted); margin-bottom:6px;"></div>
     <div id="personnes-total-count" style="font-size:13px; color:var(--text); font-weight:700; margin-bottom:10px;"></div>
     <div id="doublons-review" style="display:none; margin-bottom:16px;"></div>
     <div id="dater-photos-review" style="display:none; margin-bottom:16px;"></div>
