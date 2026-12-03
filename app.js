@@ -361,15 +361,9 @@ function renderPersonnesGrid() {
   if (qNom) list = list.filter((p) => correspondNom(p, brutNom) || correspondTexte(p, qNom));
   afficherInfoRechercheNom(brutNom, list);
 
-  const genreChoisi = document.getElementById("genre-personnes").value;
-  if (genreChoisi) list = list.filter((p) => p.genre === genreChoisi);
-  const lieuChoisi = normDoublon(document.getElementById("lieu-personnes").value);
-  if (lieuChoisi) list = list.filter((p) => normDoublon(p.adresse).includes(lieuChoisi));
-  const anneeChoisie = document.getElementById("annee-entree-personnes").value;
-  if (anneeChoisie) list = list.filter((p) => p.created_at && new Date(p.created_at).getFullYear() === Number(anneeChoisie));
   list = trierTrombi(list, document.getElementById("tri-personnes").value);
   const triChoisi = document.getElementById("tri-personnes").value;
-  const filtreActif = qNom || triChoisi.startsWith("seul-") || genreChoisi || lieuChoisi || anneeChoisie;
+  const filtreActif = qNom || triChoisi.startsWith("seul-");
 
   const totalGeneral = state.personnes.length;
   const nbComediens = state.personnes.filter((p) => p.type_personne === "comedien").length;
@@ -809,7 +803,7 @@ document.getElementById("btn-new-personne").addEventListener("click", () => open
 
 // Recherche aussi dans la profession, les compétences, les particularités, l'agence et les notes
 function correspondTexte(p, q) {
-  const champs = normDoublon([p.metier, p.competences_particulieres, p.signes_particuliers, p.experience_parcours, p.notes, p.agence, p.langues].filter(Boolean).join(" "));
+  const champs = normDoublon([p.metier, p.competences_particulieres, p.signes_particuliers, p.experience_parcours, p.notes, p.agence, p.langues, p.adresse].filter(Boolean).join(" "));
   return q.split(" ").every((m) => champs.includes(m));
 }
 function correspondNom(p, brut) {
@@ -847,8 +841,7 @@ async function creerFicheDepuisRecherche() {
   if (fp && !fp.value) fp.value = mots[0];
   if (fn && !fn.value && mots.length > 1) fn.value = mots.slice(1).join(" ");
 }
-["tri-personnes", "genre-personnes"].forEach((id) => document.getElementById(id).addEventListener("change", renderPersonnesGrid));
-["lieu-personnes", "annee-entree-personnes"].forEach((id) => document.getElementById(id).addEventListener("input", renderPersonnesGrid));
+document.getElementById("tri-personnes").addEventListener("change", renderPersonnesGrid);
 
 
 
