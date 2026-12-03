@@ -186,6 +186,29 @@
   #trombi-results .person-card .info{ font-size:12px; }
   #trombi-results .person-card .details{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); margin-top:4px; }
 
+
+  /* Invitations théâtre */
+  .inv-drop{ border:1px dashed var(--border); border-radius:8px; padding:14px; text-align:center; color:var(--text-muted); font-size:13px; cursor:pointer; }
+  .inv-drop.dragover{ border-color:var(--accent); background:rgba(78,140,255,.08); }
+  .inv-cal-head{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .inv-cal-head h3{ margin:0; font-size:16px; min-width:170px; text-align:center; text-transform:capitalize; }
+  .inv-cal{ display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; }
+  .inv-cal .jsem{ font-size:11px; color:var(--text-muted); text-align:center; text-transform:uppercase; padding:2px 0; }
+  .inv-cal .jour{ min-height:78px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:4px; font-size:11px; overflow:hidden; }
+  .inv-cal .jour.hors{ opacity:.35; }
+  .inv-cal .jour.auj{ border-color:var(--accent); }
+  .inv-cal .jour .num{ font-weight:700; font-size:12px; margin-bottom:2px; }
+  .inv-chip{ display:block; background:var(--accent); color:#fff; border-radius:4px; padding:2px 4px; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; font-size:11px; border:none; width:100%; text-align:left; }
+  .inv-chip.accepte{ background:var(--green); } .inv-chip.decline{ background:#555b66; text-decoration:line-through; } .inv-chip.vu{ background:#7a6bd1; }
+  .inv-chip.periode{ opacity:.75; }
+  .inv-carte{ display:flex; gap:12px; align-items:flex-start; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .inv-carte .quand{ min-width:92px; font-weight:700; }
+  .inv-carte .quand small{ display:block; font-weight:400; color:var(--text-muted); }
+  .inv-carte .quoi{ flex:1; font-size:13px; }
+  .inv-carte .quoi b{ font-size:14px; }
+  .inv-statut{ font-size:11px; border-radius:10px; padding:2px 8px; background:var(--surface); border:1px solid var(--border); }
+  @media (max-width:700px){ .inv-cal .jour{ min-height:54px; } .inv-chip{ font-size:10px; } }
+
   /* Dépouillement */
   .jour-select-bar{ display:flex; gap:10px; align-items:center; margin-bottom:16px; flex-wrap:wrap; }
   .role-section{ margin-bottom:18px; }
@@ -265,6 +288,7 @@
   <button class="tab-btn active" data-tab="personnes">Comédiens / Figurants</button>
   <button class="tab-btn" data-tab="trombinoscope">Trombinoscope</button>
   <button class="tab-btn" data-tab="depouillement">Films</button>
+  <button class="tab-btn" data-tab="invitations">Invitations théâtre</button>
 </nav>
 
 <main>
@@ -603,6 +627,40 @@
         <span id="hmc-realtime-indicator" style="font-size:12px; color:var(--green);">● temps réel actif</span>
       </div>
       <div id="hmc-content"></div>
+    </div>
+  </section>
+
+  <!-- ============ ONGLET INVITATIONS THÉÂTRE ============ -->
+  <section class="tab-panel" id="tab-invitations">
+    <div class="filter-panel">
+      <h3 style="margin-top:0;">Ajouter une invitation</h3>
+      <div style="font-size:13px; color:var(--text-muted); margin-bottom:8px;">Collez le mail et/ou glissez l'invitation (image ou PDF) : le site lit le spectacle, le lieu, la date et l'heure, et les met dans l'agenda.</div>
+      <textarea id="inv-mail" placeholder="Collez ici le texte du mail d'invitation…" style="width:100%; min-height:110px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:8px; font-family:var(--font-ui);"></textarea>
+      <div id="inv-drop" class="inv-drop" style="margin-top:8px;">Glissez l'invitation ici (image ou PDF) — ou cliquez pour choisir le fichier</div>
+      <input type="file" id="inv-fichier" accept="image/*,application/pdf" multiple style="display:none;">
+      <div id="inv-fichiers-liste" style="font-size:12px; margin-top:6px;"></div>
+      <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+        <button class="btn" id="btn-inv-lire">Lire l'invitation</button>
+        <button class="btn secondary" id="btn-inv-manuel">Saisir à la main</button>
+        <span id="inv-status" style="font-size:13px; color:var(--text-muted); align-self:center;"></span>
+      </div>
+      <div id="inv-apercu"></div>
+    </div>
+    <div class="filter-panel">
+      <div class="inv-cal-head">
+        <button class="btn secondary" id="btn-inv-prec">‹</button>
+        <h3 id="inv-mois"></h3>
+        <button class="btn secondary" id="btn-inv-suiv">›</button>
+        <button class="btn secondary" id="btn-inv-auj">Aujourd'hui</button>
+      </div>
+      <div id="inv-cal" class="inv-cal"></div>
+    </div>
+    <div class="filter-panel">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+        <h3 style="margin:0;">Invitations à venir</h3>
+        <label style="font-size:13px; color:var(--text-muted);"><input type="checkbox" id="inv-voir-passees"> Afficher aussi les passées</label>
+      </div>
+      <div id="inv-liste"></div>
     </div>
   </section>
 

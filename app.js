@@ -5027,3 +5027,283 @@ sb.auth.onAuthStateChange((evt) => { if (evt === "PASSWORD_RECOVERY") afficherNo
   if (data && data.session) demarrerAppli();
   else afficherConnexion(ERREUR_LIEN ? "Ce lien n'est plus valable. Redemandez-en un avec « Mot de passe oublié ? »." : "");
 })();
+
+// ==========================================================
+// ONGLET INVITATIONS THÉÂTRE (agenda)
+// Les invitations sont rangées dans l'espace de stockage privé : invitations/agenda.json
+// et les fichiers (carton, flyer, PDF) dans invitations/fichiers/.
+// ==========================================================
+const INV_CHEMIN = "invitations/agenda.json";
+const INV_STATUTS = { a_repondre: "À répondre", accepte: "J'y vais", decline: "Décliné", vu: "Vu" };
+const inv = { liste: [], charge: false, mois: null, fichiers: [] };
+
+async function invCharger() {
+  try {
+    const { data, error } = await sb.storage.from(BUCKET).download(INV_CHEMIN);
+    if (error) throw error;
+    const j = JSON.parse(await data.text());
+    inv.liste = Array.isArray(j.invitations) ? j.invitations : [];
+  } catch (e) {
+    // Pas encore d'agenda (premier usage) : on part d'une liste vide
+    if (!/not.?found|404|Object not found/i.test(String((e && (e.message || e.statusCode)) || e))) console.warn("Invitations", e);
+    inv.liste = inv.liste || [];
+  }
+  inv.charge = true;
+}
+async function invEnregistrer() {
+  const blob = new Blob([JSON.stringify({ invitations: inv.liste, maj: new Date().toISOString() }, null, 1)], { type: "application/json" });
+  const { error } = await sb.storage.from(BUCKET).upload(INV_CHEMIN, blob, { upsert: true, contentType: "application/json", cacheControl: "0" });
+  if (error) { alert("L'agenda n'a pas pu être enregistré : " + (error.message || error)); return false; }
+  return true;
+}
+function invDateLongue(d) {
+  if (!d) return "Date ?";
+  const dt = new Date(d + "T12:00:00");
+  return dt.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", year: dt.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+}
+function invAujourdhui() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function invNouvelId() { return "inv_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ---- Ajout : mail collé + fichiers glissés ----
+function invMajFichiers() {
+  const z = document.getElementById("inv-fichiers-liste");
+  z.innerHTML = inv.fichiers.map((f, i) => `<span style="display:inline-block; background:var(--surface-2); border:1px solid var(--border); border-radius:6px; padding:2px 8px; margin:2px;">📎 ${esc(f.name)} <a href="#" onclick="event.preventDefault(); inv.fichiers.splice(${i},1); invMajFichiers();" style="color:var(--red);">✕</a></span>`).join("");
+}
+function invAjouterFichiers(liste) {
+  [...liste].forEach((f) => { if (/^image\/|pdf$/i.test(f.type) || /\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name)) inv.fichiers.push(f); });
+  invMajFichiers();
+}
+async function invLire() {
+  const texte = document.getElementById("inv-mail").value.trim();
+  const status = document.getElementById("inv-status");
+  if (!texte && !inv.fichiers.length) { status.textContent = "Collez le mail ou glissez l'invitation d'abord."; return; }
+  status.innerHTML = `<span class="spinner"></span> Lecture de l'invitation…`;
+  try {
+    const images = [], pdfs = [];
+    for (const f of inv.fichiers) {
+      if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) pdfs.push({ data: await fileToBase64(f) });
+      else images.push({ data: await redimensionnerImagePourAnalyse(f, 1600, 0.85), mediaType: "image/jpeg" });
+    }
+    const res = await fetch("/api/extract-invitation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texte, images, pdfs, aujourdhui: invAujourdhui() }) });
+    let json; try { json = await res.json(); } catch (e) { throw new Error("Le serveur n'a pas répondu (code " + res.status + "). Réessayez avec un fichier plus léger."); }
+    if (json.error) throw new Error(json.error);
+    const trouvees = (json.extracted || []).filter((x) => x && (x.spectacle || x.date || x.theatre));
+    if (!trouvees.length) { status.textContent = "Je n'ai pas trouvé d'invitation dans ce mail. Utilisez « Saisir à la main »."; return; }
+    status.textContent = trouvees.length > 1 ? trouvees.length + " dates trouvées : vérifiez et cochez celles à mettre dans l'agenda." : "Vérifiez les informations puis ajoutez à l'agenda.";
+    invAfficherApercu(trouvees, texte);
+  } catch (e) {
+    status.textContent = "Lecture impossible : " + e.message;
+  }
+}
+const INV_CHAMPS = [
+  ["spectacle", "Spectacle", "text"], ["theatre", "Théâtre / lieu", "text"], ["date", "Date", "date"], ["heure", "Heure", "time"],
+  ["date_fin", "Jusqu'au (si période)", "date"], ["adresse", "Adresse", "text"], ["invite_par", "Invité·e par", "text"],
+  ["comediens", "Comédien·nes", "text"], ["mise_en_scene", "Mise en scène", "text"], ["contact", "Contact pour répondre", "text"],
+  ["places", "Places", "text"], ["reponse_avant", "Répondre avant le", "date"], ["lien", "Lien (réservation / infos)", "text"],
+];
+function invChampsHtml(x, pref) {
+  return `<div class="field-row">` + INV_CHAMPS.map(([k, lab, t]) =>
+    `<div class="field" style="min-width:${t === "text" ? 200 : 140}px;"><label>${lab}</label><input type="${t}" data-k="${k}" id="${pref}-${k}" value="${esc(x[k] || "")}"></div>`).join("") +
+    `</div><div class="field"><label>Notes</label><textarea data-k="notes" id="${pref}-notes" style="width:100%; min-height:44px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px;">${esc(x.notes || "")}</textarea></div>`;
+}
+function invLireChamps(racine) {
+  const o = {};
+  racine.querySelectorAll("[data-k]").forEach((el) => { o[el.dataset.k] = el.value.trim(); });
+  return o;
+}
+function invAfficherApercu(trouvees, texte) {
+  const z = document.getElementById("inv-apercu");
+  inv.apercuMail = texte;
+  z.innerHTML = trouvees.map((x, i) => `
+    <fieldset class="inv-bloc" style="margin-top:12px;">
+      <legend><label><input type="checkbox" class="inv-coche" checked> ${trouvees.length > 1 ? "Date " + (i + 1) : "Invitation"}</label></legend>
+      ${invChampsHtml(x, "inv-ap" + i)}
+    </fieldset>`).join("") +
+    `<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn" id="btn-inv-ajouter">Ajouter à l'agenda</button><button class="btn secondary" onclick="document.getElementById('inv-apercu').innerHTML=''; document.getElementById('inv-status').textContent='';">Annuler</button></div>`;
+  document.getElementById("btn-inv-ajouter").onclick = invAjouterDepuisApercu;
+}
+async function invAjouterDepuisApercu() {
+  const btn = document.getElementById("btn-inv-ajouter");
+  const blocs = [...document.querySelectorAll("#inv-apercu .inv-bloc")].filter((b) => b.querySelector(".inv-coche").checked);
+  if (!blocs.length) return;
+  const sansDate = blocs.some((b) => !b.querySelector('[data-k="date"]').value);
+  if (sansDate && !confirm("Une invitation n'a pas de date : elle n'apparaîtra pas dans le calendrier, seulement dans la liste. Continuer ?")) return;
+  btn.disabled = true; btn.textContent = "Enregistrement…";
+  try {
+    // Le fichier de l'invitation est gardé une fois, partagé par toutes les dates
+    const fichiers = [];
+    for (const f of inv.fichiers) {
+      const ext = (f.name.split(".").pop() || "bin").toLowerCase();
+      const chemin = `invitations/fichiers/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await sb.storage.from(BUCKET).upload(chemin, f, { contentType: f.type || undefined });
+      if (error) throw error;
+      fichiers.push({ chemin, nom: f.name });
+    }
+    await invCharger();
+    blocs.forEach((b) => inv.liste.push({ id: invNouvelId(), ...invLireChamps(b), statut: "a_repondre", fichiers, mail: inv.apercuMail || "", cree_le: new Date().toISOString() }));
+    if (!(await invEnregistrer())) return;
+    const premiere = invLireChamps(blocs[0]).date;
+    if (premiere) inv.mois = premiere.slice(0, 7);
+    document.getElementById("inv-mail").value = ""; inv.fichiers = []; invMajFichiers();
+    document.getElementById("inv-apercu").innerHTML = "";
+    document.getElementById("inv-status").textContent = blocs.length > 1 ? blocs.length + " invitations ajoutées à l'agenda." : "Invitation ajoutée à l'agenda.";
+    invRendre();
+  } catch (e) {
+    alert("Enregistrement impossible : " + (e.message || e));
+  } finally { if (btn) { btn.disabled = false; btn.textContent = "Ajouter à l'agenda"; } }
+}
+
+// ---- Agenda (calendrier du mois) ----
+function invDuJour(d) {
+  return inv.liste.filter((x) => x.date && (x.date === d || (x.date_fin && x.date < d && d <= x.date_fin)))
+    .sort((a, b) => (a.heure || "99").localeCompare(b.heure || "99"));
+}
+function invRendreCalendrier() {
+  if (!inv.mois) inv.mois = invAujourdhui().slice(0, 7);
+  const [a, m] = inv.mois.split("-").map(Number);
+  document.getElementById("inv-mois").textContent = new Date(a, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  const premier = new Date(a, m - 1, 1);
+  const decal = (premier.getDay() + 6) % 7; // lundi en premier
+  const debut = new Date(a, m - 1, 1 - decal);
+  const auj = invAujourdhui();
+  let h = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((j) => `<div class="jsem">${j}</div>`).join("");
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(debut.getFullYear(), debut.getMonth(), debut.getDate() + i);
+    if (i >= 35 && d.getMonth() !== m - 1) break;
+    const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const evs = invDuJour(iso);
+    h += `<div class="jour${d.getMonth() !== m - 1 ? " hors" : ""}${iso === auj ? " auj" : ""}"><div class="num">${d.getDate()}</div>` +
+      evs.map((x) => `<button type="button" class="inv-chip ${x.statut || ""}${x.date !== iso ? " periode" : ""}" title="${esc((x.heure || "") + " " + (x.spectacle || "") + " — " + (x.theatre || ""))}" onclick="invOuvrir('${x.id}')">${x.heure && x.date === iso ? esc(x.heure) + " " : ""}${esc(x.spectacle || x.theatre || "Invitation")}</button>`).join("") + `</div>`;
+  }
+  document.getElementById("inv-cal").innerHTML = h;
+}
+function invChangerMois(delta) {
+  const [a, m] = inv.mois.split("-").map(Number);
+  const d = new Date(a, m - 1 + delta, 1);
+  inv.mois = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  invRendreCalendrier();
+}
+
+// ---- Liste ----
+function invRendreListe() {
+  const auj = invAujourdhui();
+  const toutes = document.getElementById("inv-voir-passees").checked;
+  const liste = inv.liste.filter((x) => toutes || !x.date || (x.date_fin || x.date) >= auj)
+    .sort((a, b) => ((a.date || "9999") + (a.heure || "")).localeCompare((b.date || "9999") + (b.heure || "")));
+  const z = document.getElementById("inv-liste");
+  if (!liste.length) { z.innerHTML = `<div style="color:var(--text-muted); font-size:13px;">Aucune invitation à venir.</div>`; return; }
+  z.innerHTML = liste.map((x) => {
+    const urgent = x.statut === "a_repondre" && x.reponse_avant && x.reponse_avant <= new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+    return `<div class="inv-carte" style="${x.statut === "decline" ? "opacity:.55;" : ""}">
+      <div class="quand">${esc(invDateLongue(x.date))}${x.heure ? `<small>${esc(x.heure)}</small>` : ""}${x.date_fin ? `<small>→ ${esc(invDateLongue(x.date_fin))}</small>` : ""}</div>
+      <div class="quoi"><b>${esc(x.spectacle || "Spectacle ?")}</b>${x.theatre ? " · " + esc(x.theatre) : ""}
+        ${x.invite_par ? `<div style="color:var(--text-muted);">Invité·e par ${esc(x.invite_par)}</div>` : ""}
+        ${x.comediens ? `<div style="color:var(--text-muted);">Avec ${esc(x.comediens)}</div>` : ""}
+        ${x.reponse_avant ? `<div style="color:${urgent ? "var(--red)" : "var(--text-muted)"}; ${urgent ? "font-weight:700;" : ""}">Répondre avant le ${esc(invDateLongue(x.reponse_avant))}</div>` : ""}
+      </div>
+      <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
+        <select onchange="invChangerStatut('${x.id}', this.value)" class="inv-statut">${Object.entries(INV_STATUTS).map(([k, v]) => `<option value="${k}" ${x.statut === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <button class="btn secondary" style="padding:4px 10px; font-size:12px;" onclick="invOuvrir('${x.id}')">Détails</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+function invRendre() { invRendreCalendrier(); invRendreListe(); }
+async function invChangerStatut(id, statut) {
+  const x = inv.liste.find((i) => i.id === id); if (!x) return;
+  x.statut = statut;
+  await invEnregistrer();
+  invRendre();
+}
+
+// ---- Détail / modification ----
+async function invOuvrir(id) {
+  const x = inv.liste.find((i) => i.id === id); if (!x) return;
+  openModal(`
+    <span class="close-x" onclick="closeModalAvecConfirmation()">×</span>
+    <h2>${esc(x.spectacle || "Invitation")}</h2>
+    <div id="inv-modal">${invChampsHtml(x, "inv-ed")}</div>
+    <div class="field"><label>Réponse</label><select id="inv-ed-statut">${Object.entries(INV_STATUTS).map(([k, v]) => `<option value="${k}" ${x.statut === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+    ${(x.fichiers || []).length ? `<div style="margin:8px 0;">${x.fichiers.map((f, i) => `<button class="btn secondary" style="margin:2px;" onclick="invVoirFichier('${x.id}', ${i})">📎 ${esc(f.nom)}</button>`).join("")}</div>` : ""}
+    ${x.mail ? `<details style="margin:8px 0;"><summary style="cursor:pointer; color:var(--text-muted); font-size:13px;">Mail d'origine</summary><div style="white-space:pre-wrap; font-size:12px; background:var(--surface-2); border-radius:8px; padding:8px; max-height:240px; overflow:auto;">${esc(x.mail)}</div></details>` : ""}
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+      <button class="btn" onclick="invEnregistrerModal('${x.id}')">Enregistrer</button>
+      <button class="btn secondary" onclick="invExporterIcs('${x.id}')">Ajouter à mon agenda (téléphone)</button>
+      ${x.lien ? `<a class="btn secondary" href="${esc(/^https?:/i.test(x.lien) ? x.lien : "https://" + x.lien)}" target="_blank" rel="noopener">Ouvrir le lien</a>` : ""}
+      <button class="btn danger" onclick="invSupprimer('${x.id}')" style="margin-left:auto;">Supprimer</button>
+    </div>`);
+}
+async function invEnregistrerModal(id) {
+  const x = inv.liste.find((i) => i.id === id); if (!x) return;
+  Object.assign(x, invLireChamps(document.getElementById("inv-modal")), { statut: document.getElementById("inv-ed-statut").value });
+  if (await invEnregistrer()) { closeModal(); invRendre(); }
+}
+async function invSupprimer(id) {
+  if (!confirm("Supprimer cette invitation de l'agenda ?")) return;
+  const x = inv.liste.find((i) => i.id === id);
+  inv.liste = inv.liste.filter((i) => i.id !== id);
+  if (await invEnregistrer()) {
+    // Le fichier n'est effacé que si aucune autre date de la même invitation ne l'utilise
+    const encore = new Set(inv.liste.flatMap((i) => (i.fichiers || []).map((f) => f.chemin)));
+    const aEffacer = ((x && x.fichiers) || []).map((f) => f.chemin).filter((c) => !encore.has(c));
+    if (aEffacer.length) await sb.storage.from(BUCKET).remove(aEffacer);
+    closeModal(); invRendre();
+  }
+}
+async function invVoirFichier(id, i) {
+  const x = inv.liste.find((k) => k.id === id); const f = x && (x.fichiers || [])[i]; if (!f) return;
+  const w = window.open("", "_blank");
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(f.chemin, 3600);
+  if (error || !data) { if (w) w.close(); alert("Fichier introuvable."); return; }
+  if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+}
+function invExporterIcs(id) {
+  const x = inv.liste.find((k) => k.id === id); if (!x || !x.date) { alert("Ajoutez d'abord une date."); return; }
+  const d = x.date.replace(/-/g, "");
+  const echap = (t) => String(t || "").replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  let debut, fin;
+  if (x.heure) {
+    const [hh, mm] = x.heure.split(":").map(Number);
+    const f = new Date(2000, 0, 1, hh + 2, mm);
+    debut = `DTSTART;TZID=Europe/Paris:${d}T${String(hh).padStart(2, "0")}${String(mm).padStart(2, "0")}00`;
+    fin = `DTEND;TZID=Europe/Paris:${d}T${String(f.getHours()).padStart(2, "0")}${String(f.getMinutes()).padStart(2, "0")}00`;
+  } else {
+    const lendemain = new Date(x.date + "T12:00:00"); lendemain.setDate(lendemain.getDate() + 1);
+    debut = `DTSTART;VALUE=DATE:${d}`; fin = `DTEND;VALUE=DATE:${lendemain.toISOString().slice(0, 10).replace(/-/g, "")}`;
+  }
+  const desc = [x.invite_par && "Invité·e par " + x.invite_par, x.comediens && "Avec " + x.comediens, x.contact && "Contact : " + x.contact, x.places && "Places : " + x.places, x.notes, x.lien].filter(Boolean).join("\n");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Casting Figuration//Invitations//FR", "BEGIN:VEVENT",
+    "UID:" + x.id + "@casting-figuration", "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z", debut, fin,
+    "SUMMARY:" + echap("🎭 " + (x.spectacle || "Théâtre")), "LOCATION:" + echap([x.theatre, x.adresse].filter(Boolean).join(", ")),
+    "DESCRIPTION:" + echap(desc), "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  a.download = (x.spectacle || "invitation").replace(/[^\w\-]+/g, "_").slice(0, 40) + ".ics";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+// ---- Branchements ----
+(function brancherInvitations() {
+  const drop = document.getElementById("inv-drop"), input = document.getElementById("inv-fichier");
+  if (!drop) return;
+  drop.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => { invAjouterFichiers(input.files); input.value = ""; });
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("dragover"); }));
+  drop.addEventListener("drop", (e) => invAjouterFichiers(e.dataTransfer.files));
+  // On peut aussi glisser le fichier directement sur la zone du mail
+  const mail = document.getElementById("inv-mail");
+  mail.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+  mail.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); invAjouterFichiers(e.dataTransfer.files); } });
+  document.getElementById("btn-inv-lire").addEventListener("click", invLire);
+  document.getElementById("btn-inv-manuel").addEventListener("click", () => { invAfficherApercu([{ date: invAujourdhui() }], document.getElementById("inv-mail").value.trim()); document.getElementById("inv-status").textContent = ""; });
+  document.getElementById("btn-inv-prec").addEventListener("click", () => invChangerMois(-1));
+  document.getElementById("btn-inv-suiv").addEventListener("click", () => invChangerMois(1));
+  document.getElementById("btn-inv-auj").addEventListener("click", () => { inv.mois = invAujourdhui().slice(0, 7); invRendreCalendrier(); });
+  document.getElementById("inv-voir-passees").addEventListener("change", invRendreListe);
+  const onglet = document.querySelector('.tab-btn[data-tab="invitations"]');
+  if (onglet) onglet.addEventListener("click", async () => {
+    if (!inv.charge) { document.getElementById("inv-liste").innerHTML = `<span class="spinner"></span> Chargement…`; await invCharger(); }
+    invRendre();
+  });
+})();
